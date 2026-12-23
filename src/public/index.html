@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BeautySlot — записи салону</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="container">
+      <header class="page-header">
+        <p class="eyebrow">BeautySlot</p>
+        <h1>Записи салону краси</h1>
+        <p>Створюйте та керуйте записами клієнтів.</p>
+      </header>
+
+      <section class="panel" aria-labelledby="form-title">
+        <h2 id="form-title">Новий запис</h2>
+        <form id="booking-form">
+          <label>
+            Ім’я клієнта
+            <input name="ClientName" autocomplete="name" required>
+          </label>
+          <label>
+            Послуга
+            <input name="ServiceName" required>
+          </label>
+          <label>
+            Дата й час
+            <input name="AppointmentAt" type="datetime-local" required>
+          </label>
+          <div class="form-actions">
+            <button id="submit-button" type="submit">Додати запис</button>
+            <button id="cancel-edit" class="secondary" type="button" hidden>Скасувати редагування</button>
+          </div>
+        </form>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="list-title">
+        <h2 id="list-title">Розклад</h2>
+        <p id="empty-state">Записів поки немає.</p>
+        <ul id="booking-list" class="booking-list"></ul>
+      </section>
+    </main>
+  </body>
+</html>
