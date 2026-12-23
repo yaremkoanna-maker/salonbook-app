@@ -6,12 +6,18 @@ const {
   sortBookings,
   updateBooking,
 } = require("./booking");
+const { Ai1Error, parseBookingMessage } = require("./ai1");
 
 const app = express();
 const bookings = new Map();
 
 app.use(express.json({ limit: "16kb" }));
 app.use(express.static(path.join(__dirname, "public")));
+
+app.post("/api/ai/parse-booking", async (request, response) => {
+  const result = await parseBookingMessage(request.body?.message);
+  response.json(result);
+});
 
 app.get("/api/bookings", (request, response) => {
   response.json(sortBookings([...bookings.values()]));
@@ -48,6 +54,10 @@ app.use("/api", (request, response) => {
 });
 
 app.use((error, request, response, next) => {
+  if (error instanceof Ai1Error) {
+    response.status(error.status).json({ error: error.message });
+    return;
+  }
   if (error instanceof ValidationError) {
     response.status(400).json({ error: error.message });
     return;
