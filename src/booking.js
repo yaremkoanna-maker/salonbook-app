@@ -81,9 +81,14 @@ function sortBookings(bookings) {
   );
 }
 
+function formatBookingContent(booking) {
+  return `Client: ${booking.ClientName}. Service: ${booking.ServiceName}. DateTime: ${booking.AppointmentAt}.`;
+}
+
 module.exports = {
   ValidationError,
   createBooking,
+  formatBookingContent,
   sortBookings,
   updateBooking,
   validateBooking,
