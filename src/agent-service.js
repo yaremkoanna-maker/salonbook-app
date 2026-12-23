@@ -2,54 +2,11 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const config = require("./config");
 const { Ai2Error } = require("./ai2-error");
+const { AGENT_TOOL_DEFINITIONS } = require("./agent-tools");
 const { postOllama } = require("./ollama-client");
 
 const MAX_ITERATIONS = 5;
 const systemPromptPath = path.join(__dirname, "prompts", "ai3-system.txt");
-
-const AGENT_TOOL_DEFINITIONS = [
-  {
-    type: "function",
-    function: {
-      name: "get_today",
-      description: "Повертає поточну дату у форматі YYYY-MM-DD.",
-      parameters: { type: "object", properties: {}, required: [] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "list_bookings",
-      description: "Повертає записи салону на вказану дату.",
-      parameters: {
-        type: "object",
-        properties: {
-          date: { type: "string", description: "Дата у форматі YYYY-MM-DD." },
-        },
-        required: ["date"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "create_booking",
-      description: "Створює запис, якщо дані коректні й час вільний.",
-      parameters: {
-        type: "object",
-        properties: {
-          client: { type: "string", description: "Ім’я клієнта." },
-          service: { type: "string", description: "Назва послуги." },
-          date_time: {
-            type: "string",
-            description: "Дата й час у форматі ISO 8601.",
-          },
-        },
-        required: ["client", "service", "date_time"],
-      },
-    },
-  },
-];
 
 function validateAgentRequest(text) {
   if (typeof text !== "string" || !text.trim()) {
@@ -72,6 +29,16 @@ function parseToolArguments(value) {
     throw new TypeError("Аргументи інструмента мають бути JSON-об’єктом.");
   }
   return argumentsObject;
+}
+
+function claimsBookingCreation(answer) {
+  const failedCreation =
+    /запис.{0,30}не\s+(?:було\s+)?(?:успішно\s+)?(?:створено|створений|створена|створені|додано|оформлено|підтверджено|записано)|не\s+вдалося\s+(?:створити|додати|оформити|записати)|не\s+можу\s+(?:створити|додати|оформити|записати)/i;
+  if (failedCreation.test(answer)) {
+    return false;
+  }
+
+  return /запис.{0,40}(?:створено|створений|створена|створені|додано|оформлено|підтверджено)|(?:вас|ви|клієнта|Ірину)\s+записано|(?:успішно\s+)?створив(?:ла)?\s+запис|(?:створюю|створю|створимо)\s+запис|запис\s+створюється|зараз\s+(?:створю|оформлю)\s+запис|booking\s+(?:was\s+)?(?:created|confirmed)/i.test(answer);
 }
 
 async function loadSystemPrompt() {
@@ -97,6 +64,8 @@ async function runAgent(
     { role: "user", content: requestText },
   ];
   const actions = [];
+  let bookingCreated = false;
+  let unconfirmedBookingClaim = false;
 
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration += 1) {
     let result;
@@ -133,7 +102,24 @@ async function runAgent(
       if (typeof assistantMessage.content !== "string" || !assistantMessage.content.trim()) {
         throw new Ai2Error(502, "Модель повернула порожню відповідь агента.");
       }
-      return { answer: assistantMessage.content.trim(), actions };
+      const answer = assistantMessage.content.trim();
+      if (!bookingCreated && claimsBookingCreation(answer)) {
+        unconfirmedBookingClaim = true;
+        if (iteration < MAX_ITERATIONS - 1 && actions.length < MAX_ITERATIONS) {
+          messages.push({
+            role: "user",
+            content:
+              "Ти повідомив, що запис створюється або створений, але успішного результату create_booking немає. Для початкового запиту, якщо всі дані відомі й час вільний, негайно виклич create_booking і дочекайся результату. Якщо створення неможливе, чесно поясни причину й не стверджуй, що запис створено.",
+          });
+          continue;
+        }
+        return {
+          answer:
+            "Не можу підтвердити створення: інструмент create_booking не завершився успішно. Запис не створено.",
+          actions,
+        };
+      }
+      return { answer, actions };
     }
 
     for (const toolCall of toolCalls) {
@@ -171,6 +157,9 @@ async function runAgent(
             };
           }
           actions.push(toolResult.action || `${name}(...) -> виконано`);
+          if (name === "create_booking" && toolResult.createdBooking === true) {
+            bookingCreated = true;
+          }
           if (toolResult.errorStatus === 503) {
             throw new Ai2Error(503, toolResult.content);
           }
@@ -194,6 +183,14 @@ async function runAgent(
     }
   }
 
+  if (unconfirmedBookingClaim && !bookingCreated) {
+    return {
+      answer:
+        "Не можу підтвердити створення: інструмент create_booking не завершився успішно. Запис не створено.",
+      actions,
+    };
+  }
+
   return {
     answer: `Досягнуто ліміту ${MAX_ITERATIONS} кроків; запит зупинено.`,
     actions,
@@ -201,8 +198,8 @@ async function runAgent(
 }
 
 module.exports = {
-  AGENT_TOOL_DEFINITIONS,
   MAX_ITERATIONS,
+  claimsBookingCreation,
   runAgent,
   validateAgentRequest,
 };

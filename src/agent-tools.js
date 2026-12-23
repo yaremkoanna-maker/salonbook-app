@@ -4,8 +4,100 @@ const {
   validateBooking,
 } = require("./booking");
 
-function toolResult(content, action, errorStatus) {
-  return { content, action, ...(errorStatus ? { errorStatus } : {}) };
+const AGENT_TOOL_DEFINITIONS = [
+  {
+    type: "function",
+    function: {
+      name: "get_today",
+      description: "Повертає поточну дату у форматі YYYY-MM-DD.",
+      parameters: { type: "object", properties: {}, required: [] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_bookings",
+      description:
+        "Повертає записи салону на вказану місцеву дату Europe/Kyiv; поле date_time у відповіді показує місцевий час із UTC-зсувом.",
+      parameters: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "Дата у форматі YYYY-MM-DD." },
+        },
+        required: ["date"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_booking",
+      description:
+        "Обов’язково виклич після list_bookings(date), якщо користувач просить створити запис, відомі клієнт, послуга, дата й час, а запитаний місцевий час Europe/Kyiv вільний. Перетвори місцевий час у повний ISO 8601 UTC timestamp із Z, наприклад 2026-12-26T10:00 у Києві -> 2026-12-26T08:00:00.000Z. Не повідомляй про створення до успішного результату цього інструмента.",
+      parameters: {
+        type: "object",
+        properties: {
+          client: { type: "string", description: "Обов’язкове ім’я клієнта." },
+          service: { type: "string", description: "Обов’язкова назва послуги." },
+          date_time: {
+            type: "string",
+            description:
+              "Обов’язкові дата й час у повному форматі ISO 8601 UTC із часовою зоною Z.",
+          },
+        },
+        required: ["client", "service", "date_time"],
+      },
+    },
+  },
+];
+
+const kyivDateTimeFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Kyiv",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  numberingSystem: "latn",
+});
+
+function toolResult(content, action, errorStatus, createdBooking = false) {
+  return {
+    content,
+    action,
+    ...(errorStatus ? { errorStatus } : {}),
+    ...(createdBooking ? { createdBooking: true } : {}),
+  };
+}
+
+function formatKyivDateTime(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new TypeError("AppointmentAt має містити коректний час.");
+  }
+
+  const parts = Object.fromEntries(
+    kyivDateTimeFormatter
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+  const localAsUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  const offsetMinutes = Math.round((localAsUtc - date.getTime()) / 60_000);
+  const offsetSign = offsetMinutes >= 0 ? "+" : "-";
+  const absoluteOffset = Math.abs(offsetMinutes);
+  const offset = `${offsetSign}${String(Math.floor(absoluteOffset / 60)).padStart(2, "0")}:${String(absoluteOffset % 60).padStart(2, "0")}`;
+
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`;
 }
 
 function isValidDate(date) {
@@ -34,7 +126,7 @@ function createAgentTools({
   }
 
   async function get_today() {
-    const date = now().toISOString().slice(0, 10);
+    const date = formatKyivDateTime(now().toISOString()).slice(0, 10);
     return toolResult(date, `get_today() -> ${date}`);
   }
 
@@ -48,12 +140,15 @@ function createAgentTools({
     }
 
     const records = [...bookings.values()]
-      .filter((booking) => booking.AppointmentAt.slice(0, 10) === date)
+      .filter(
+        (booking) =>
+          formatKyivDateTime(booking.AppointmentAt).slice(0, 10) === date,
+      )
       .map((booking) => ({
         id: booking.Id,
         client: booking.ClientName,
         service: booking.ServiceName,
-        date_time: booking.AppointmentAt,
+        date_time: formatKyivDateTime(booking.AppointmentAt),
       }));
     return toolResult(
       JSON.stringify(records),
@@ -101,6 +196,12 @@ function createAgentTools({
       );
     }
 
+    const created = {
+      id: booking.Id,
+      client: booking.ClientName,
+      service: booking.ServiceName,
+      date_time: formatKyivDateTime(booking.AppointmentAt),
+    };
     try {
       await saveBooking(booking);
     } catch {
@@ -112,19 +213,15 @@ function createAgentTools({
       );
     }
 
-    const created = {
-      id: booking.Id,
-      client: booking.ClientName,
-      service: booking.ServiceName,
-      date_time: booking.AppointmentAt,
-    };
     return toolResult(
       JSON.stringify(created),
       `${actionCall} -> створено запис ${booking.Id}`,
+      undefined,
+      true,
     );
   }
 
   return Object.freeze({ get_today, list_bookings, create_booking });
 }
 
-module.exports = { createAgentTools };
+module.exports = { AGENT_TOOL_DEFINITIONS, createAgentTools };
