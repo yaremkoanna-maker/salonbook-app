@@ -238,8 +238,11 @@ test("chatWithContext loads the RAG prompt and uses the configured chat model", 
   // Assert
   assert.equal(requestBody.model, "qwen3:4b-instruct");
   assert.equal(requestBody.options.temperature, 0.2);
+  assert.equal(requestBody.options.num_predict, 500);
   assert.match(requestBody.messages[0].content, /ТІЛЬКИ факти/);
   assert.match(requestBody.messages[0].content, /найранішу майбутню дату/);
+  assert.match(requestBody.messages[1].content, /<question>/);
+  assert.match(requestBody.messages[1].content, /<context>/);
   assert.match(requestBody.messages[1].content, /\[1\] Client: Ірина/);
   assert.equal(answer, "Запис о 14:30 [1].");
 });

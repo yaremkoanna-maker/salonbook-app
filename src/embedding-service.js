@@ -12,22 +12,30 @@ async function createEmbedding(
     throw new Ai2Error(400, "Текст для створення embedding не може бути порожнім.");
   }
 
-  const result = await postOllama(
+  const embedding = await postOllama(
     "/api/embed",
     { model: settings.embeddingModel, input: text },
-    { fetchImpl, settings, operation: "створення embedding" },
+    {
+      fetchImpl,
+      settings,
+      operation: "створення embedding",
+      feature: "embedding",
+      transformResult: (result) => {
+        const vector = result?.embeddings?.[0];
+        if (
+          !Array.isArray(vector) ||
+          vector.length !== EMBEDDING_DIMENSIONS ||
+          vector.some((value) => typeof value !== "number" || !Number.isFinite(value))
+        ) {
+          throw new Ai2Error(
+            502,
+            `Ollama має повернути embedding із ${EMBEDDING_DIMENSIONS} чисел.`,
+          );
+        }
+        return vector;
+      },
+    },
   );
-  const embedding = result?.embeddings?.[0];
-  if (
-    !Array.isArray(embedding) ||
-    embedding.length !== EMBEDDING_DIMENSIONS ||
-    embedding.some((value) => typeof value !== "number" || !Number.isFinite(value))
-  ) {
-    throw new Ai2Error(
-      502,
-      `Ollama має повернути embedding із ${EMBEDDING_DIMENSIONS} чисел.`,
-    );
-  }
 
   return embedding;
 }

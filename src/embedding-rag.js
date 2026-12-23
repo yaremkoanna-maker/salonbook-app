@@ -4,6 +4,7 @@ const config = require("./config");
 const { Ai2Error } = require("./ai2-error");
 const { postOllama } = require("./ollama-client");
 const { createEmbedding } = require("./embedding-service");
+const { wrapPromptData } = require("./prompt-data");
 
 const systemPromptPath = path.join(__dirname, "prompts", "ai2-system.txt");
 
@@ -11,8 +12,8 @@ function validateQuestion(question) {
   if (typeof question !== "string" || !question.trim()) {
     throw new Ai2Error(400, "Введіть запитання.");
   }
-  if (question.trim().length > 4000) {
-    throw new Ai2Error(400, "Запитання не може бути довшим за 4000 символів.");
+  if (question.trim().length > 1000) {
+    throw new Ai2Error(400, "Запитання не може бути довшим за 1000 символів.");
   }
   return question.trim();
 }
@@ -40,27 +41,35 @@ async function chatWithContext(
     throw new Ai2Error(500, "Не вдалося завантажити інструкцію AI-2.");
   }
 
-  const result = await postOllama(
+  const answer = await postOllama(
     "/api/chat",
     {
       model: settings.chatModel,
       stream: false,
-      options: { temperature: 0.2 },
+      options: { temperature: 0.2, num_predict: 500 },
       messages: [
         { role: "system", content: systemPrompt },
         {
           role: "user",
-          content: `Питання:\n${question}\n\nCONTEXT:\n${context}`,
+          content: `${wrapPromptData("question", question)}\n\nCONTEXT:\n${wrapPromptData("context", context)}`,
         },
       ],
     },
-    { fetchImpl, settings, operation: "формування RAG-відповіді" },
+    {
+      fetchImpl,
+      settings,
+      operation: "формування RAG-відповіді",
+      feature: "ai2_ask",
+      transformResult: (result) => {
+        const content = result?.message?.content;
+        if (typeof content !== "string" || !content.trim()) {
+          throw new Ai2Error(502, "Чат-модель повернула порожню відповідь.");
+        }
+        return content.trim();
+      },
+    },
   );
-  const answer = result?.message?.content;
-  if (typeof answer !== "string" || !answer.trim()) {
-    throw new Ai2Error(502, "Чат-модель повернула порожню відповідь.");
-  }
-  return answer.trim();
+  return answer;
 }
 
 async function answerQuestion(

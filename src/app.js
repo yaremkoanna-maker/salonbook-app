@@ -13,6 +13,9 @@ const { createAgentTools } = require("./agent-tools");
 const { runAgent: runAgentService } = require("./agent-service");
 const { answerQuestion } = require("./embedding-rag");
 const { createEmbedding } = require("./embedding-service");
+const { runAi1Evaluation } = require("./ai1-evaluation");
+const { createAiRateLimiter } = require("./ai-rate-limiter");
+const { logAiCall } = require("./ai-logger");
 const pool = require("./db");
 const { VectorStore } = require("./vector-store");
 
@@ -22,6 +25,12 @@ function createApp({
   ragAnswer = answerQuestion,
   agentRunner = runAgentService,
   agentClock = () => new Date(),
+  ai1Parser = parseBookingMessage,
+  aiEvaluator = runAi1Evaluation,
+  environment = process.env.NODE_ENV,
+  aiRateLimit = 10,
+  aiRateWindowMs = 60_000,
+  aiRateClock = Date.now,
 } = {}) {
   const app = express();
   const bookings = new Map();
@@ -53,20 +62,60 @@ function createApp({
     }
   }
 
+  async function tryUpsertBookingIndex(booking) {
+    const startedAt = Date.now();
+    try {
+      await upsertBookingIndex(booking);
+      return false;
+    } catch {
+      logAiCall({
+        feature: "booking_index",
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        status: 503,
+      });
+      return true;
+    }
+  }
+
+  async function tryDeleteBookingIndex(recordId) {
+    const startedAt = Date.now();
+    try {
+      await vectorStore.delete(recordId);
+      return false;
+    } catch {
+      logAiCall({
+        feature: "booking_index",
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        status: 503,
+      });
+      return true;
+    }
+  }
+
   const agentTools = createAgentTools({
     bookings,
     now: agentClock,
     saveBooking: async (booking) => {
-      await upsertBookingIndex(booking);
       bookings.set(booking.Id, booking);
+      return { indexUnavailable: await tryUpsertBookingIndex(booking) };
     },
   });
 
   app.use(express.json({ limit: "16kb" }));
+  app.use(
+    "/api/ai",
+    createAiRateLimiter({
+      limit: aiRateLimit,
+      windowMs: aiRateWindowMs,
+      now: aiRateClock,
+    }),
+  );
   app.use(express.static(path.join(__dirname, "public")));
 
   app.post("/api/ai/parse-booking", async (request, response) => {
-    const result = await parseBookingMessage(request.body?.message);
+    const result = await ai1Parser(request.body?.message);
     response.json(result);
   });
 
@@ -81,6 +130,14 @@ function createApp({
   app.post("/api/ai/agent", async (request, response) => {
     const result = await agentRunner(request.body?.text, { tools: agentTools });
     response.json(result);
+  });
+
+  app.get("/api/ai/eval", async (request, response) => {
+    if (environment === "production") {
+      response.status(404).json({ error: "Маршрут не знайдено." });
+      return;
+    }
+    response.json(await aiEvaluator());
   });
 
   app.post("/api/ai/reindex", async (request, response) => {
@@ -107,8 +164,10 @@ function createApp({
 
   app.post("/api/bookings", async (request, response) => {
     const booking = createBooking(request.body);
-    await upsertBookingIndex(booking);
     bookings.set(booking.Id, booking);
+    if (await tryUpsertBookingIndex(booking)) {
+      response.set("X-BeautySlot-Index-Warning", "unavailable");
+    }
     response.status(201).json(booking);
   });
 
@@ -119,8 +178,10 @@ function createApp({
     }
 
     const booking = updateBooking(request.params.id, request.body);
-    await upsertBookingIndex(booking);
     bookings.set(booking.Id, booking);
+    if (await tryUpsertBookingIndex(booking)) {
+      response.set("X-BeautySlot-Index-Warning", "unavailable");
+    }
     response.json(booking);
   });
 
@@ -130,12 +191,10 @@ function createApp({
       return;
     }
 
-    try {
-      await vectorStore.delete(request.params.id);
-    } catch {
-      throw new Ai2Error(503, "Не вдалося видалити embedding із PostgreSQL.");
-    }
     bookings.delete(request.params.id);
+    if (await tryDeleteBookingIndex(request.params.id)) {
+      response.set("X-BeautySlot-Index-Warning", "unavailable");
+    }
     response.status(204).end();
   });
 
