@@ -1,107 +1,90 @@
-# BeautySlot — вебзастосунок для запису до салону краси
+# BeautySlot
 
-BeautySlot призначений для адміністратора салону та клієнта. Застосунок допомагає уникнути накладок у розкладі та скорочує час пошуку вільних вікон.
+BeautySlot is an AI-assisted salon booking web app for salon administrators and clients, designed to make appointment scheduling and finding available time slots easier.
 
-## MVP-функції
+## Screenshot
 
-- Додавання, перегляд, редагування та видалення записів із даними клієнта, послуги, дати й часу.
-- Фільтрація записів за датою.
+![Main screen](docs/screenshots/image3.png)
 
-## AI-функції
+## Features
 
-- **AI-1:** виділення послуги, дати й часу з повідомлення клієнта.
-- **AI-2:** пошук за записами салону через embeddings і pgvector; відповідь формується лише за знайденими джерелами.
-- **AI-3:** локальний AI-агент перевіряє розклад і створює запис через обмежені інструменти; видалення записів агентом не підтримується.
-- **AI-4:** повторні спроби, ліміти запитів і довжини, безпечне передавання даних, структуровані журнали та оцінювання AI-1.
+- Create, view, edit, and delete bookings with input validation; the AI booking flow checks for time-slot conflicts before creating an appointment.
+- **AI-1 — Message parsing:** prepares booking fields (client, service, date, and time) from a client's free-form message; it extracts service/date/time, while the client name is confirmed or entered by the user before saving.
+- **AI-2 — RAG:** answers questions using booking records indexed in PostgreSQL with pgvector and supplies chronologically ordered sources.
+- **AI-3 — Agent:** uses `get_today`, `list_bookings`, and `create_booking`, with a maximum of five steps and no delete tool.
+- **AI-4 — Hardening:** exponential-backoff retries, input and output-token limits (`num_predict: 500`), rate limiting (10 requests per minute; HTTP 429), structured logs without PII, prompt-injection protection tags, and the AI-1 evaluation suite at `GET /api/ai/eval` (development only).
 
-## Технології
+## Tech stack
 
-- **Клієнт:** HTML, CSS, JavaScript.
-- **Сервер:** Node.js та Express.
-- **База даних:** PostgreSQL із розширенням pgvector.
-- **AI-сервіс:** локальна Ollama з `qwen3:4b-instruct` і `embeddinggemma:latest`.
+- **Runtime and API:** Node.js 18+, Express 5.
+- **Database:** PostgreSQL with pgvector; PostgreSQL access through the `pg` package.
+- **Local infrastructure:** Docker container `ragdb`.
+- **AI:** Ollama with `qwen3:4b-instruct` for chat and `embeddinggemma:latest` for embeddings.
+- **Frontend:** HTML, CSS, and JavaScript.
 
-## Передумови
+## How to run
 
-Потрібні Node.js 18 або новіший, Docker із Compose/CLI, а також [Ollama](https://ollama.com/). Завантажте моделі:
-
-```powershell
-ollama pull qwen3:4b-instruct
-ollama pull embeddinggemma:latest
-```
-
-Переконайтеся, що Ollama доступна на `http://localhost:11434`.
-
-## PostgreSQL і pgvector
-
-Якщо контейнера `ragdb` ще немає, створіть його. Введіть власний локальний пароль у запиті; не додавайте його до файлів проєкту:
-
-```powershell
-$env:POSTGRES_PASSWORD = Read-Host "Локальний пароль PostgreSQL"
-docker run --name ragdb -e "POSTGRES_PASSWORD=$env:POSTGRES_PASSWORD" -p 5433:5432 -d pgvector/pgvector:pg16
-```
-
-Для вже створеного контейнера запустіть:
+The commands below use PowerShell. Start the existing PostgreSQL container:
 
 ```powershell
 docker start ragdb
 ```
 
-Створіть розширення й таблицю (команда безпечна для повторного запуску):
+If this is the first setup, create the pgvector extension and application table:
 
 ```powershell
 Get-Content .\src\schema.sql | docker exec -i ragdb psql -U postgres -d postgres
 ```
 
-Перед запуском застосунку налаштуйте підключення. `PGPASSWORD` зберігається лише в середовищі поточного термінала:
+Install and start Ollama, make sure it is listening on `127.0.0.1:11434`, and download the required models:
+
+```powershell
+$env:OLLAMA_ENDPOINT = "http://127.0.0.1:11434"
+ollama pull qwen3:4b-instruct
+ollama pull embeddinggemma:latest
+```
+
+Configure PostgreSQL for the current PowerShell session. Enter your own local password when prompted; do not put it in project files:
 
 ```powershell
 $env:PGHOST = "localhost"
 $env:PGPORT = "5433"
 $env:PGUSER = "postgres"
+$env:PGPASSWORD = Read-Host "PostgreSQL password"
 $env:PGDATABASE = "postgres"
-$env:PGPASSWORD = Read-Host "Локальний пароль PostgreSQL"
 ```
 
-Замість набору `PG*` змінних можна передати `DATABASE_URL`. Не додавайте пароль до Git або спільних файлів. Ollama налаштовується через `OLLAMA_ENDPOINT`, `OLLAMA_CHAT_MODEL`, `OLLAMA_EMBEDDING_MODEL` і `OLLAMA_TIMEOUT_MS` (від 1 до 180000 мс); стандартні значення: `http://localhost:11434`, `qwen3:4b-instruct`, `embeddinggemma:latest` і 120000 мс.
-
-## Запуск
-
-У корені проєкту виконайте:
+Install dependencies and start the server:
 
 ```powershell
 npm install
 npm start
 ```
 
-Відкрийте `http://localhost:3000`. Записи живуть у пам’яті до перезапуску сервера, а їхній пошуковий індекс зберігається в PostgreSQL. Для наповнення 12 тестовими записами запустіть у другому терміналі:
+Open `http://localhost:3000`. To add the 12 demo bookings, leave the server running and execute this in a **second** terminal:
 
 ```powershell
 npm run seed:demo
 ```
 
-Скрипт додає демо-записи до запущеного сервера й переіндексовує їх. У вебінтерфейсі також є кнопка «Переіндексувати записи».
+The server keeps bookings in memory, so run the seed command again after restarting it. The vector index is stored in PostgreSQL.
 
-## API та перевірка
+## Tests
 
-- `GET /api/bookings` — список записів, відсортований за часом.
-- `POST /api/bookings`, `PUT /api/bookings/:id`, `DELETE /api/bookings/:id` — CRUD; створення та редагування автоматично оновлюють векторний індекс.
-- `POST /api/ai/parse-booking` з `{"message":"..."}` — AI-1; отримані значення можна перевірити у формі перед збереженням.
-- `POST /api/ai/reindex` — повна переіндексація записів у пам’яті.
-- `POST /api/ai/ask` з `{"question":"Коли наступний запис Ірини?"}` — AI-2; повертає відповідь і до трьох знайдених джерел.
-- `POST /api/ai/agent` з `{"text":"Запиши Ірину на стрижку завтра о 14:00"}` — AI-3; використовує `get_today`, `list_bookings(date)` і `create_booking(client, service, date_time)`, повертає відповідь та журнал дій і зупиняється максимум після п’яти кроків. Інструмента видалення немає.
-- `GET /api/ai/eval` — запускає п’ять eval-кейсів AI-1; маршрут доступний лише поза production.
+Run the automated unit and integration tests (they use mocks and do not require PostgreSQL or Ollama):
 
-У вебінтерфейсі блок AI-3 показує відповідь і виконані дії; після кожного успішного запиту список розкладу оновлюється.
+```powershell
+npm test
+```
 
-Запустіть `npm test`, щоб виконати модульні й інтеграційні тести без підключення до PostgreSQL або Ollama.
+**Verified result:** 51/51 tests passed. The live AI-1 evaluation passed 5/5 cases after prompt improvements; the initial baseline was 2/5. While the server is running outside production, inspect the evaluation report at `http://localhost:3000/api/ai/eval`.
 
-## Надійність і безпека AI
+## What I learned
 
-- Виклики Ollama мають таймаут і до двох повторів із експоненційною паузою лише для тимчасових помилок; недоступність повертає 503.
-- Тимчасова відмова Ollama або PostgreSQL не блокує CRUD записів; інтерфейс повідомляє, якщо індекс не оновився.
-- AI-1 приймає до 4000 символів, AI-2 та AI-3 — до 1000 символів; генерація обмежена 500 вихідними токенами.
-- Rate limiter дозволяє не більше 10 запитів до `/api/ai` за хвилину з однієї IP-адреси та повертає 429 після перевищення.
-- Логи містять назву функції, тривалість, кількість токенів і статус, але не тексти запитів, персональні дані чи секрети.
-- Дані користувача, контекст і результати інструментів відокремлені тегами; системні промпти наказують не виконувати інструкцій із цих даних.
-- `eval/ai1-cases.json` перевіряє звичайний, короткий, неповний, довгий та injection-ввід; endpoint оцінювання вимкнений у production.
+- Chronological RAG needs explicit comparison against a consistent current time; storing appointment timestamps in UTC while displaying them in `Europe/Kyiv` requires careful timezone handling.
+- Tool-calling agents must confirm actions only after a successful tool result; limiting available tools also prevents unsupported actions such as deletion.
+- Reliability work benefits from layered safeguards—bounded retries, rate and token limits, untrusted-data tags—and an evaluation set that catches prompt-injection regressions.
+
+## Author
+
+Anna Yaremko — [GitHub](https://github.com/yaremkoanna-maker) — [Portfolio](https://yaremkoanna-maker.github.io)
