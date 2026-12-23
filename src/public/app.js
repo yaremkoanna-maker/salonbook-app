@@ -6,6 +6,15 @@ const aiMessageInput = document.querySelector("#client-message");
 const aiStatus = document.querySelector("#ai-status");
 const aiButton = document.querySelector("#parse-ai1");
 const aiLoading = document.querySelector("#ai-loading");
+const ai2Question = document.querySelector("#ai2-question");
+const ai2Button = document.querySelector("#ask-ai2");
+const ai2Loading = document.querySelector("#ai2-loading");
+const ai2Status = document.querySelector("#ai2-status");
+const ai2Answer = document.querySelector("#ai2-answer");
+const ai2AnswerText = document.querySelector("#ai2-answer-text");
+const ai2Sources = document.querySelector("#ai2-sources");
+const reindexButton = document.querySelector("#reindex-records");
+const reindexLoading = document.querySelector("#reindex-loading");
 const submitButton = document.querySelector("#submit-button");
 const cancelEditButton = document.querySelector("#cancel-edit");
 const appointmentDateInput = form.elements.AppointmentDate;
@@ -189,6 +198,61 @@ aiButton.addEventListener("click", async () => {
   } finally {
     aiLoading.hidden = true;
     aiButton.disabled = false;
+  }
+});
+
+ai2Button.addEventListener("click", async () => {
+  ai2Status.textContent = "";
+  ai2Answer.hidden = true;
+  if (!ai2Question.value.trim()) {
+    ai2Status.textContent = "Введіть запитання про записи.";
+    return;
+  }
+
+  ai2Button.disabled = true;
+  ai2Loading.hidden = false;
+  ai2Status.textContent = "Шукаю записи та формую відповідь…";
+  try {
+    const result = await request("/api/ai/ask", {
+      method: "POST",
+      body: JSON.stringify({ question: ai2Question.value }),
+    });
+    ai2AnswerText.textContent = result.answer;
+    ai2Sources.replaceChildren();
+    if (result.sources.length === 0) {
+      const source = document.createElement("li");
+      source.textContent = "Джерел не знайдено.";
+      ai2Sources.append(source);
+    } else {
+      result.sources.forEach((source, index) => {
+        const item = document.createElement("li");
+        item.textContent = `[${index + 1}] ${source.content}`;
+        ai2Sources.append(item);
+      });
+    }
+    ai2Answer.hidden = false;
+    ai2Status.textContent = "";
+  } catch (error) {
+    ai2Status.textContent = error.message;
+  } finally {
+    ai2Loading.hidden = true;
+    ai2Button.disabled = false;
+  }
+});
+
+reindexButton.addEventListener("click", async () => {
+  ai2Status.textContent = "";
+  reindexButton.disabled = true;
+  reindexLoading.hidden = false;
+  ai2Status.textContent = "Переіндексую записи…";
+  try {
+    const result = await request("/api/ai/reindex", { method: "POST" });
+    ai2Status.textContent = `Переіндексовано записів: ${result.reindexed}.`;
+  } catch (error) {
+    ai2Status.textContent = error.message;
+  } finally {
+    reindexLoading.hidden = true;
+    reindexButton.disabled = false;
   }
 });
 

@@ -1,7 +1,29 @@
 const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
-const app = require("../src/app");
+const { createApp } = require("../src/app");
 
+const indexedRecords = new Map();
+const vectorStore = {
+  async upsert(recordId, content, embedding) {
+    indexedRecords.set(recordId, { content, embedding });
+  },
+  async delete(recordId) {
+    indexedRecords.delete(recordId);
+  },
+  async replaceAll(records) {
+    indexedRecords.clear();
+    for (const record of records) {
+      indexedRecords.set(record.recordId, record);
+    }
+  },
+  async search() {
+    return [];
+  },
+};
+const app = createApp({
+  vectorStore,
+  embedText: async () => new Array(768).fill(0),
+});
 let server;
 let baseUrl;
 
@@ -52,6 +74,8 @@ test("booking CRUD validates fields and sorts appointments", async () => {
   });
   assert.equal(later.status, 201);
   const laterBooking = await later.json();
+  assert.match(indexedRecords.get(laterBooking.Id).content, /Client: Олена\./);
+  assert.match(indexedRecords.get(laterBooking.Id).content, /Service: Фарбування\./);
 
   const earlier = await send("/api/bookings", "POST", {
     ClientName: "Ірина",
@@ -85,9 +109,17 @@ test("booking CRUD validates fields and sorts appointments", async () => {
   });
   assert.equal(updated.status, 200);
   assert.equal((await updated.json()).ClientName, "Олена К.");
+  assert.match(indexedRecords.get(laterBooking.Id).content, /Client: Олена К\./);
+
+  indexedRecords.set("stale", { content: "stale", embedding: [] });
+  const reindex = await send("/api/ai/reindex", "POST", {});
+  assert.equal(reindex.status, 200);
+  assert.equal((await reindex.json()).reindexed, 2);
+  assert.equal(indexedRecords.has("stale"), false);
 
   const deleted = await send(`/api/bookings/${laterBooking.Id}`, "DELETE");
   assert.equal(deleted.status, 204);
+  assert.equal(indexedRecords.has(laterBooking.Id), false);
   const missing = await send(`/api/bookings/${laterBooking.Id}`, "DELETE");
   assert.equal(missing.status, 404);
 
@@ -107,6 +139,18 @@ test("booking CRUD validates fields and sorts appointments", async () => {
   });
   assert.equal(oversizedResponse.status, 413);
   assert.match((await oversizedResponse.json()).error, /16 КБ/);
+
+  const blankAiQuestion = await send("/api/ai/ask", "POST", { question: " " });
+  assert.equal(blankAiQuestion.status, 400);
+  assert.match((await blankAiQuestion.json()).error, /запитання/i);
+
+  const noMatchingRecords = await send("/api/ai/ask", "POST", {
+    question: "Коли наступний запис?",
+  });
+  assert.equal(noMatchingRecords.status, 200);
+  const noRecordAnswer = await noMatchingRecords.json();
+  assert.match(noRecordAnswer.answer, /немає даних для відповіді/);
+  assert.deepEqual(noRecordAnswer.sources, []);
 
   await send(`/api/bookings/${earlierBooking.Id}`, "DELETE");
 });

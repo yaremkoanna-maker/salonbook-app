@@ -26,6 +26,29 @@
         <p id="ai-status" class="message" role="status" aria-live="polite"></p>
       </section>
 
+      <section class="panel" aria-labelledby="ai2-title">
+        <h2 id="ai2-title">Запитати про записи (AI-2)</h2>
+        <label for="ai2-question">Запитання</label>
+        <textarea id="ai2-question" rows="2" maxlength="4000" placeholder="Наприклад: Коли наступний запис Ірини?"></textarea>
+        <div class="form-actions">
+          <button id="ask-ai2" type="button">
+            <span id="ai2-loading" class="loading-indicator" hidden aria-hidden="true"></span>
+            Запитати
+          </button>
+          <button id="reindex-records" class="secondary" type="button">
+            <span id="reindex-loading" class="loading-indicator" hidden aria-hidden="true"></span>
+            Переіндексувати записи
+          </button>
+        </div>
+        <p id="ai2-status" class="message" role="status" aria-live="polite"></p>
+        <div id="ai2-answer" hidden>
+          <h3>Відповідь</h3>
+          <p id="ai2-answer-text"></p>
+          <h3>Джерела</h3>
+          <ul id="ai2-sources"></ul>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="form-title">
         <h2 id="form-title">Новий запис</h2>
         <form id="booking-form">

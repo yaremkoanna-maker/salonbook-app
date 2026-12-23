@@ -9,42 +9,84 @@ BeautySlot призначений для адміністратора салон
 
 ## AI-функції
 
-- **AI-1 (реалізовано):** виділення послуги, дати й часу з повідомлення клієнта.
-- **AI-2:** відповіді на запитання за описом послуг і правилами салону.
-- **AI-3:** перевірка вільного часу та створення запису.
+- **AI-1:** виділення послуги, дати й часу з повідомлення клієнта.
+- **AI-2:** пошук за записами салону через embeddings і pgvector; відповідь формується лише за знайденими джерелами.
+- **AI-3 (заплановано):** перевірка вільного часу та створення запису.
 
 ## Технології
 
-- **Клієнт (вебінтерфейс):** HTML, CSS, JavaScript / React.
-- **Сервер:** Node.js / Express.
-- **База даних:** PostgreSQL.
-- **AI-сервіс:** локальна Ollama з моделлю `qwen3:4b-instruct`; AI-1 не потребує API-ключа.
+- **Клієнт:** HTML, CSS, JavaScript.
+- **Сервер:** Node.js та Express.
+- **База даних:** PostgreSQL із розширенням pgvector.
+- **AI-сервіс:** локальна Ollama з `qwen3:4b-instruct` і `embeddinggemma:latest`.
 
-## Як запустити
+## Передумови
 
-Потрібен Node.js 18 або новіший.
-
-Для AI-1 встановіть [Ollama](https://ollama.com/) і завантажте модель:
-
-```bash
-ollama pull qwen3:4b-instruct
-```
-
-Переконайтеся, що Ollama запущена на `http://localhost:11434`. За замовчуванням BeautySlot використовує модель `qwen3:4b-instruct` і таймаут 120 секунд. Налаштування можна перевизначити змінними середовища `OLLAMA_ENDPOINT`, `OLLAMA_CHAT_MODEL` і `OLLAMA_TIMEOUT_MS` (від 1 до 180000 мс). У PowerShell, наприклад:
+Потрібні Node.js 18 або новіший, Docker із Compose/CLI, а також [Ollama](https://ollama.com/). Завантажте моделі:
 
 ```powershell
-$env:OLLAMA_ENDPOINT = "http://localhost:11434"
-$env:OLLAMA_CHAT_MODEL = "qwen3:4b-instruct"
-$env:OLLAMA_TIMEOUT_MS = "120000"
+ollama pull qwen3:4b-instruct
+ollama pull embeddinggemma:latest
 ```
 
-```bash
+Переконайтеся, що Ollama доступна на `http://localhost:11434`.
+
+## PostgreSQL і pgvector
+
+Якщо контейнера `ragdb` ще немає, створіть його. Введіть власний локальний пароль у запиті; не додавайте його до файлів проєкту:
+
+```powershell
+$env:POSTGRES_PASSWORD = Read-Host "Локальний пароль PostgreSQL"
+docker run --name ragdb -e "POSTGRES_PASSWORD=$env:POSTGRES_PASSWORD" -p 5433:5432 -d pgvector/pgvector:pg16
+```
+
+Для вже створеного контейнера запустіть:
+
+```powershell
+docker start ragdb
+```
+
+Створіть розширення й таблицю (команда безпечна для повторного запуску):
+
+```powershell
+Get-Content .\src\schema.sql | docker exec -i ragdb psql -U postgres -d postgres
+```
+
+Перед запуском застосунку налаштуйте підключення. `PGPASSWORD` зберігається лише в середовищі поточного термінала:
+
+```powershell
+$env:PGHOST = "localhost"
+$env:PGPORT = "5433"
+$env:PGUSER = "postgres"
+$env:PGDATABASE = "postgres"
+$env:PGPASSWORD = Read-Host "Локальний пароль PostgreSQL"
+```
+
+Замість набору `PG*` змінних можна передати `DATABASE_URL`. Не додавайте пароль до Git або спільних файлів. Ollama налаштовується через `OLLAMA_ENDPOINT`, `OLLAMA_CHAT_MODEL`, `OLLAMA_EMBEDDING_MODEL` і `OLLAMA_TIMEOUT_MS` (від 1 до 180000 мс); стандартні значення: `http://localhost:11434`, `qwen3:4b-instruct`, `embeddinggemma:latest` і 120000 мс.
+
+## Запуск
+
+У корені проєкту виконайте:
+
+```powershell
 npm install
 npm start
 ```
 
-Відкрийте `http://localhost:3000` у браузері. Записи тимчасово зберігаються в пам’яті та очищуються після перезапуску сервера; PostgreSQL ще не підключено.
+Відкрийте `http://localhost:3000`. Записи живуть у пам’яті до перезапуску сервера, а їхній пошуковий індекс зберігається в PostgreSQL. Для наповнення 12 тестовими записами запустіть у другому терміналі:
 
-API CRUD доступне за адресою `/api/bookings`: `GET` повертає список, `POST` створює запис, `PUT /api/bookings/:id` редагує, а `DELETE /api/bookings/:id` видаляє його. Запустіть `npm test`, щоб перевірити CRUD та валідацію.
+```powershell
+npm run seed:demo
+```
 
-AI-1 доступний через `POST /api/ai/parse-booking` з JSON-тілом `{"message":"..."}`. Системний промпт завантажується з `src/prompts/ai1-system.txt`; розпізнані значення з’являються у формі для перевірки перед створенням запису.
+Скрипт додає демо-записи до запущеного сервера й переіндексовує їх. У вебінтерфейсі також є кнопка «Переіндексувати записи».
+
+## API та перевірка
+
+- `GET /api/bookings` — список записів, відсортований за часом.
+- `POST /api/bookings`, `PUT /api/bookings/:id`, `DELETE /api/bookings/:id` — CRUD; створення та редагування автоматично оновлюють векторний індекс.
+- `POST /api/ai/parse-booking` з `{"message":"..."}` — AI-1; отримані значення можна перевірити у формі перед збереженням.
+- `POST /api/ai/reindex` — повна переіндексація записів у пам’яті.
+- `POST /api/ai/ask` з `{"question":"Коли наступний запис Ірини?"}` — AI-2; повертає відповідь і до трьох знайдених джерел.
+
+Запустіть `npm test`, щоб виконати модульні й інтеграційні тести без підключення до PostgreSQL або Ollama.
