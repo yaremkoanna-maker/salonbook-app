@@ -1,0 +1,13 @@
+{
+  "name": "beautyslot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Вебзастосунок для запису до салону краси",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
