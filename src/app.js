@@ -1,19 +1,20 @@
 const express = require("express");
 const path = require("node:path");
-const { ValidationError, createBooking, updateBooking } = require("./booking");
+const {
+  ValidationError,
+  createBooking,
+  sortBookings,
+  updateBooking,
+} = require("./booking");
 
 const app = express();
 const bookings = new Map();
 
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/api/bookings", (request, response) => {
-  const sortedBookings = [...bookings.values()].sort(
-    (first, second) =>
-      Date.parse(first.AppointmentAt) - Date.parse(second.AppointmentAt),
-  );
-  response.json(sortedBookings);
+  response.json(sortBookings([...bookings.values()]));
 });
 
 app.post("/api/bookings", (request, response) => {
@@ -55,7 +56,17 @@ app.use((error, request, response, next) => {
     response.status(400).json({ error: "Тіло запиту має містити коректний JSON." });
     return;
   }
-  next(error);
+  if (error && error.type === "entity.too.large") {
+    response.status(413).json({ error: "Розмір запиту перевищує 16 КБ." });
+    return;
+  }
+  if (response.headersSent) {
+    next(error);
+    return;
+  }
+
+  console.error("Неочікувана помилка сервера:", error);
+  response.status(500).json({ error: "Внутрішня помилка сервера." });
 });
 
 module.exports = app;
