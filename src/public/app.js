@@ -48,9 +48,21 @@ async function request(path, options = {}) {
   });
   const result = response.status === 204 ? null : await response.json();
   if (!response.ok) {
+    const isAiRequest = path.startsWith("/api/ai/");
+    if (response.status === 429 && isAiRequest) {
+      throw new Error("Забагато запитів, спробуйте за хвилину.");
+    }
+    if (response.status === 503 && isAiRequest) {
+      throw new Error("AI-функція тимчасово недоступна, решта застосунку працює.");
+    }
     throw new Error(result.error || "Не вдалося виконати запит.");
   }
-  return result;
+
+  const indexWarning =
+    response.headers.get("X-BeautySlot-Index-Warning") === "unavailable";
+  return indexWarning
+    ? { ...(result && typeof result === "object" ? result : {}), indexWarning }
+    : result;
 }
 
 function resetForm() {
@@ -125,10 +137,14 @@ async function deleteBooking(id) {
   }
 
   try {
-    await request(`/api/bookings/${encodeURIComponent(id)}`, {
+    const result = await request(`/api/bookings/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
-    setMessage("Запис видалено.");
+    setMessage(
+      result?.indexWarning
+        ? "Запис видалено, але AI-індекс тимчасово не оновився."
+        : "Запис видалено.",
+    );
     await loadBookings();
   } catch (error) {
     setMessage(error.message);
@@ -158,12 +174,18 @@ form.addEventListener("submit", async (event) => {
     : "/api/bookings";
 
   try {
-    await request(path, {
+    const result = await request(path, {
       method: wasEditing ? "PUT" : "POST",
       body: JSON.stringify(booking),
     });
     resetForm();
-    setMessage(wasEditing ? "Запис оновлено." : "Запис додано.");
+    setMessage(
+      result?.indexWarning
+        ? "Запис збережено, але AI-індекс тимчасово не оновився."
+        : wasEditing
+          ? "Запис оновлено."
+          : "Запис додано.",
+    );
     await loadBookings();
   } catch (error) {
     setMessage(error.message);

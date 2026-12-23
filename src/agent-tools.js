@@ -101,8 +101,9 @@ function createAgentTools({
       );
     }
 
+    let saveResult;
     try {
-      await saveBooking(booking);
+      saveResult = await saveBooking(booking);
     } catch {
       const message = "Не вдалося зберегти запис або оновити його індекс.";
       return toolResult(
@@ -118,9 +119,13 @@ function createAgentTools({
       service: booking.ServiceName,
       date_time: booking.AppointmentAt,
     };
+    if (saveResult?.indexUnavailable) {
+      created.warning =
+        "Запис створено, але AI-індекс тимчасово не оновився.";
+    }
     return toolResult(
       JSON.stringify(created),
-      `${actionCall} -> створено запис ${booking.Id}`,
+      `${actionCall} -> створено запис ${booking.Id}${saveResult?.indexUnavailable ? "; AI-індекс недоступний" : ""}`,
     );
   }
 

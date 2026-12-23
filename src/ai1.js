@@ -1,6 +1,9 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const config = require("./config");
+const { Ai2Error } = require("./ai2-error");
+const { postOllama } = require("./ollama-client");
+const { wrapPromptData } = require("./prompt-data");
 
 const systemPromptPath = path.join(__dirname, "prompts", "ai1-system.txt");
 const outputSchema = {
@@ -104,7 +107,7 @@ function validateMessage(message) {
 
 async function parseBookingMessage(
   message,
-  { fetchImpl = fetch, settings = config, now = new Date() } = {},
+  { fetchImpl = fetch, settings = config, now = new Date(), sleepImpl } = {},
 ) {
   const clientMessage = validateMessage(message);
   let systemPrompt;
@@ -116,29 +119,51 @@ async function parseBookingMessage(
     throw new Ai1Error(500, "Не вдалося завантажити інструкцію AI-1.");
   }
 
-  let response;
+  let ollamaResult;
   try {
-    response = await fetchImpl(`${settings.ollamaEndpoint}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(settings.timeoutMs),
-      body: JSON.stringify({
+    ollamaResult = await postOllama(
+      "/api/chat",
+      {
         model: settings.chatModel,
         stream: false,
         format: outputSchema,
-        options: { temperature: 0.2 },
+        options: { temperature: 0.2, num_predict: 500 },
         messages: [
           { role: "system", content: systemPrompt },
           {
             role: "user",
-            content: `Поточна локальна дата: ${formatLocalDate(now)}\nПовідомлення клієнта:\n${clientMessage}`,
+            content: `Поточна локальна дата: ${formatLocalDate(now)}\nПовідомлення клієнта:\n${wrapPromptData("user_text", clientMessage)}`,
           },
         ],
-      }),
-    });
+      },
+      {
+        fetchImpl,
+        settings,
+        operation: "розбір повідомлення AI-1",
+        feature: "ai1_parse",
+        transformResult: (result) => {
+          const content = result?.message?.content;
+          if (typeof content !== "string") {
+            throw new Ai1Error(502, "Ollama повернула відповідь без тексту.");
+          }
+
+          let parsedResult;
+          try {
+            parsedResult = JSON.parse(content);
+          } catch {
+            throw new Ai1Error(502, "AI повернув невалідний JSON.");
+          }
+          return validateAi1Result(parsedResult, now);
+        },
+        ...(sleepImpl ? { sleepImpl } : {}),
+      },
+    );
   } catch (error) {
-    if (error && ["AbortError", "TimeoutError"].includes(error.name)) {
-      throw new Ai1Error(504, "Час очікування відповіді Ollama вичерпано.");
+    if (error instanceof Ai1Error) {
+      throw error;
+    }
+    if (error instanceof Ai2Error) {
+      throw new Ai1Error(error.status, error.message);
     }
     throw new Ai1Error(
       503,
@@ -146,33 +171,12 @@ async function parseBookingMessage(
     );
   }
 
-  if (!response.ok) {
-    throw new Ai1Error(
-      503,
-      `Ollama повернула помилку HTTP ${response.status}. Перевірте доступність моделі.`,
-    );
-  }
-
-  let ollamaResult;
-  try {
-    ollamaResult = await response.json();
-  } catch {
-    throw new Ai1Error(502, "Ollama повернула некоректну JSON-відповідь.");
-  }
-
-  const content = ollamaResult?.message?.content;
-  if (typeof content !== "string") {
-    throw new Ai1Error(502, "Ollama повернула відповідь без тексту.");
-  }
-
-  let parsedResult;
-  try {
-    parsedResult = JSON.parse(content);
-  } catch {
-    throw new Ai1Error(502, "AI повернув невалідний JSON.");
-  }
-
-  return validateAi1Result(parsedResult, now);
+  return ollamaResult;
 }
 
-module.exports = { Ai1Error, parseBookingMessage, validateAi1Result };
+module.exports = {
+  Ai1Error,
+  parseBookingMessage,
+  validateAi1Result,
+  validateMessage,
+};

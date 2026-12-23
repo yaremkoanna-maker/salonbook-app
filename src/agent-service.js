@@ -3,6 +3,7 @@ const path = require("node:path");
 const config = require("./config");
 const { Ai2Error } = require("./ai2-error");
 const { postOllama } = require("./ollama-client");
+const { wrapPromptData } = require("./prompt-data");
 
 const MAX_ITERATIONS = 5;
 const systemPromptPath = path.join(__dirname, "prompts", "ai3-system.txt");
@@ -55,8 +56,8 @@ function validateAgentRequest(text) {
   if (typeof text !== "string" || !text.trim()) {
     throw new Ai2Error(400, "Введіть запит для AI-3.");
   }
-  if (text.trim().length > 4000) {
-    throw new Ai2Error(400, "Запит не може бути довшим за 4000 символів.");
+  if (text.trim().length > 1000) {
+    throw new Ai2Error(400, "Запит не може бути довшим за 1000 символів.");
   }
   return text.trim();
 }
@@ -94,7 +95,7 @@ async function runAgent(
 
   const messages = [
     { role: "system", content: await loadSystemPrompt() },
-    { role: "user", content: requestText },
+    { role: "user", content: wrapPromptData("user_request", requestText) },
   ];
   const actions = [];
 
@@ -106,15 +107,36 @@ async function runAgent(
         {
           model: settings.chatModel,
           stream: false,
-          options: { temperature: 0.2 },
+          options: { temperature: 0.2, num_predict: 500 },
           messages,
           tools: AGENT_TOOL_DEFINITIONS,
         },
-        { fetchImpl, settings, operation: "виконання AI-агента" },
+        {
+          fetchImpl,
+          settings,
+          operation: "виконання AI-агента",
+          feature: "ai3_agent",
+          transformResult: (response) => {
+            const message = response?.message;
+            if (!message || typeof message !== "object") {
+              throw new Ai2Error(502, "Модель повернула некоректну відповідь агента.");
+            }
+            if (
+              message.tool_calls !== undefined &&
+              !Array.isArray(message.tool_calls)
+            ) {
+              throw new Ai2Error(
+                502,
+                "Модель повернула некоректний список інструментів.",
+              );
+            }
+            return response;
+          },
+        },
       );
     } catch (error) {
       if (error instanceof Ai2Error) {
-        throw new Ai2Error(503, error.message);
+        throw error;
       }
       throw new Ai2Error(503, "Не вдалося отримати відповідь від Ollama.");
     }
@@ -179,7 +201,12 @@ async function runAgent(
 
       messages.push({
         role: "tool",
-        content: toolResult.content,
+        content: wrapPromptData(
+          "tool_result",
+          typeof toolResult.content === "string"
+            ? toolResult.content
+            : JSON.stringify(toolResult.content),
+        ),
       });
       if (actions.length >= MAX_ITERATIONS) {
         break;
