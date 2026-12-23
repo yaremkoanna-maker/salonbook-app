@@ -2,9 +2,14 @@ const form = document.querySelector("#booking-form");
 const list = document.querySelector("#booking-list");
 const emptyState = document.querySelector("#empty-state");
 const message = document.querySelector("#message");
+const aiMessageInput = document.querySelector("#client-message");
+const aiStatus = document.querySelector("#ai-status");
+const aiButton = document.querySelector("#parse-ai1");
+const aiLoading = document.querySelector("#ai-loading");
 const submitButton = document.querySelector("#submit-button");
 const cancelEditButton = document.querySelector("#cancel-edit");
-const appointmentInput = form.elements.AppointmentAt;
+const appointmentDateInput = form.elements.AppointmentDate;
+const appointmentTimeInput = form.elements.AppointmentTime;
 let editingId = null;
 
 function toLocalDateTime(value) {
@@ -37,7 +42,7 @@ function resetForm() {
   editingId = null;
   submitButton.textContent = "Додати запис";
   cancelEditButton.hidden = true;
-  appointmentInput.min = toLocalDateTime(new Date().toISOString());
+  appointmentDateInput.min = toLocalDateTime(new Date().toISOString()).slice(0, 10);
 }
 
 function renderBookings(bookings) {
@@ -89,7 +94,9 @@ function startEditing(booking) {
   editingId = booking.Id;
   form.elements.ClientName.value = booking.ClientName;
   form.elements.ServiceName.value = booking.ServiceName;
-  appointmentInput.value = toLocalDateTime(booking.AppointmentAt);
+  const appointment = toLocalDateTime(booking.AppointmentAt);
+  appointmentDateInput.value = appointment.slice(0, 10);
+  appointmentTimeInput.value = appointment.slice(11, 16);
   submitButton.textContent = "Зберегти зміни";
   cancelEditButton.hidden = false;
   setMessage();
@@ -116,7 +123,9 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   setMessage();
 
-  const appointmentTimestamp = Date.parse(appointmentInput.value);
+  const appointmentTimestamp = Date.parse(
+    `${appointmentDateInput.value}T${appointmentTimeInput.value}`,
+  );
   if (!Number.isFinite(appointmentTimestamp)) {
     setMessage("Вкажіть коректні дату й час запису.");
     return;
@@ -145,6 +154,44 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
+aiButton.addEventListener("click", async () => {
+  aiStatus.textContent = "";
+  if (!aiMessageInput.value.trim()) {
+    aiStatus.textContent = "Введіть повідомлення клієнта.";
+    return;
+  }
+
+  aiButton.disabled = true;
+  aiLoading.hidden = false;
+  aiStatus.textContent = "Аналізую повідомлення…";
+
+  try {
+    const result = await request("/api/ai/parse-booking", {
+      method: "POST",
+      body: JSON.stringify({ message: aiMessageInput.value }),
+    });
+    if (result.service) {
+      form.elements.ServiceName.value = result.service;
+    }
+    if (result.date) {
+      appointmentDateInput.value = result.date;
+    }
+    if (result.time) {
+      appointmentTimeInput.value = result.time;
+    }
+
+    aiStatus.textContent =
+      result.service && result.date && result.time
+        ? "Дані розпізнано. Перевірте їх перед збереженням."
+        : "Розпізнано частково. Перевірте й заповніть відсутні поля.";
+  } catch (error) {
+    aiStatus.textContent = error.message;
+  } finally {
+    aiLoading.hidden = true;
+    aiButton.disabled = false;
+  }
+});
+
 cancelEditButton.addEventListener("click", resetForm);
-appointmentInput.min = toLocalDateTime(new Date().toISOString());
+appointmentDateInput.min = toLocalDateTime(new Date().toISOString()).slice(0, 10);
 loadBookings().catch((error) => setMessage(error.message));

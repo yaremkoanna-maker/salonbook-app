@@ -15,6 +15,17 @@
         <p>Створюйте та керуйте записами клієнтів.</p>
       </header>
 
+      <section class="panel" aria-labelledby="ai-title">
+        <h2 id="ai-title">Заповнити з повідомлення (AI-1)</h2>
+        <label for="client-message">Повідомлення клієнта</label>
+        <textarea id="client-message" rows="3" maxlength="4000" placeholder="Наприклад: Хочу записатися на стрижку завтра о 14:30"></textarea>
+        <button id="parse-ai1" type="button">
+          <span id="ai-loading" class="loading-indicator" hidden aria-hidden="true"></span>
+          Розпізнати повідомлення
+        </button>
+        <p id="ai-status" class="message" role="status" aria-live="polite"></p>
+      </section>
+
       <section class="panel" aria-labelledby="form-title">
         <h2 id="form-title">Новий запис</h2>
         <form id="booking-form">
@@ -27,8 +38,12 @@
             <input name="ServiceName" required>
           </label>
           <label>
-            Дата й час
-            <input name="AppointmentAt" type="datetime-local" required>
+            Дата
+            <input name="AppointmentDate" type="date" required>
+          </label>
+          <label>
+            Час
+            <input name="AppointmentTime" type="time" required>
           </label>
           <div class="form-actions">
             <button id="submit-button" type="submit">Додати запис</button>
