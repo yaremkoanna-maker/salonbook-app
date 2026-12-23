@@ -49,6 +49,23 @@
         </div>
       </section>
 
+      <section class="panel" aria-labelledby="ai3-title">
+        <h2 id="ai3-title">AI-асистент (AI-3)</h2>
+        <label for="agent-request">Що потрібно зробити?</label>
+        <textarea id="agent-request" rows="3" maxlength="4000" placeholder="Наприклад: Перевір вільний час і запиши мене на стрижку завтра о 14:00"></textarea>
+        <button id="run-agent" type="button">
+          <span id="agent-loading" class="loading-indicator" hidden aria-hidden="true"></span>
+          Виконати
+        </button>
+        <p id="agent-status" class="message" role="status" aria-live="polite"></p>
+        <div id="agent-result" hidden>
+          <h3>Відповідь</h3>
+          <p id="agent-answer"></p>
+          <h3>Виконані дії</h3>
+          <ul id="agent-actions"></ul>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="form-title">
         <h2 id="form-title">Новий запис</h2>
         <form id="booking-form">

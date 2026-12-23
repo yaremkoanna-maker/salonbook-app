@@ -9,6 +9,8 @@ const {
 } = require("./booking");
 const { Ai1Error, parseBookingMessage } = require("./ai1");
 const { Ai2Error } = require("./ai2-error");
+const { createAgentTools } = require("./agent-tools");
+const { runAgent: runAgentService } = require("./agent-service");
 const { answerQuestion } = require("./embedding-rag");
 const { createEmbedding } = require("./embedding-service");
 const pool = require("./db");
@@ -18,6 +20,8 @@ function createApp({
   vectorStore = new VectorStore(pool),
   embedText = createEmbedding,
   ragAnswer = answerQuestion,
+  agentRunner = runAgentService,
+  agentClock = () => new Date(),
 } = {}) {
   const app = express();
   const bookings = new Map();
@@ -49,6 +53,15 @@ function createApp({
     }
   }
 
+  const agentTools = createAgentTools({
+    bookings,
+    now: agentClock,
+    saveBooking: async (booking) => {
+      await upsertBookingIndex(booking);
+      bookings.set(booking.Id, booking);
+    },
+  });
+
   app.use(express.json({ limit: "16kb" }));
   app.use(express.static(path.join(__dirname, "public")));
 
@@ -62,6 +75,11 @@ function createApp({
       embeddingService: embedText,
       vectorStore,
     });
+    response.json(result);
+  });
+
+  app.post("/api/ai/agent", async (request, response) => {
+    const result = await agentRunner(request.body?.text, { tools: agentTools });
     response.json(result);
   });
 

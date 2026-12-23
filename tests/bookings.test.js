@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
+const { Ai2Error } = require("../src/ai2-error");
 const { createApp } = require("../src/app");
 
 const indexedRecords = new Map();
@@ -23,6 +24,24 @@ const vectorStore = {
 const app = createApp({
   vectorStore,
   embedText: async () => new Array(768).fill(0),
+  agentRunner: async (text, { tools }) => {
+    if (typeof text !== "string" || !text.trim()) {
+      throw new Ai2Error(400, "Введіть запит для AI-3.");
+    }
+    const today = await tools.get_today();
+    const created = await tools.create_booking({
+      client: "AI-3 клієнт",
+      service: "Тестова послуга",
+      date_time: "2999-05-22T10:00:00.000Z",
+    });
+    if (created.errorStatus) {
+      throw new Ai2Error(created.errorStatus, created.content);
+    }
+    return {
+      answer: created.content,
+      actions: [today.action, created.action],
+    };
+  },
 });
 let server;
 let baseUrl;
@@ -151,6 +170,31 @@ test("booking CRUD validates fields and sorts appointments", async () => {
   const noRecordAnswer = await noMatchingRecords.json();
   assert.match(noRecordAnswer.answer, /немає даних для відповіді/);
   assert.deepEqual(noRecordAnswer.sources, []);
+
+  const blankAgentRequest = await send("/api/ai/agent", "POST", { text: " " });
+  assert.equal(blankAgentRequest.status, 400);
+  assert.match((await blankAgentRequest.json()).error, /запит/i);
+
+  const agentResponse = await send("/api/ai/agent", "POST", {
+    text: "Запиши клієнта на тестову послугу.",
+  });
+  assert.equal(agentResponse.status, 200);
+  const agentResult = await agentResponse.json();
+  const agentBooking = JSON.parse(agentResult.answer);
+  assert.equal(agentResult.actions.length, 2);
+  assert.match(indexedRecords.get(agentBooking.id).content, /Client: AI-3 клієнт\./);
+  const agentBookingList = await send("/api/bookings", "GET");
+  assert.ok(
+    (await agentBookingList.json()).some(
+      (booking) => booking.Id === agentBooking.id,
+    ),
+  );
+  const deletedAgentBooking = await send(
+    `/api/bookings/${agentBooking.id}`,
+    "DELETE",
+  );
+  assert.equal(deletedAgentBooking.status, 204);
+  assert.equal(indexedRecords.has(agentBooking.id), false);
 
   await send(`/api/bookings/${earlierBooking.Id}`, "DELETE");
 });

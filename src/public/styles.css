@@ -166,11 +166,13 @@ button.danger:hover {
   color: #a32d43;
 }
 
-#ai2-answer h3 {
+#ai2-answer h3,
+#agent-result h3 {
   margin-bottom: 0.35rem;
 }
 
-#ai2-answer ul {
+#ai2-answer ul,
+#agent-result ul {
   padding-left: 1.25rem;
 }
 

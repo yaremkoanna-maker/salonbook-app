@@ -15,6 +15,13 @@ const ai2AnswerText = document.querySelector("#ai2-answer-text");
 const ai2Sources = document.querySelector("#ai2-sources");
 const reindexButton = document.querySelector("#reindex-records");
 const reindexLoading = document.querySelector("#reindex-loading");
+const agentRequest = document.querySelector("#agent-request");
+const agentButton = document.querySelector("#run-agent");
+const agentLoading = document.querySelector("#agent-loading");
+const agentStatus = document.querySelector("#agent-status");
+const agentResult = document.querySelector("#agent-result");
+const agentAnswer = document.querySelector("#agent-answer");
+const agentActions = document.querySelector("#agent-actions");
 const submitButton = document.querySelector("#submit-button");
 const cancelEditButton = document.querySelector("#cancel-edit");
 const appointmentDateInput = form.elements.AppointmentDate;
@@ -253,6 +260,47 @@ reindexButton.addEventListener("click", async () => {
   } finally {
     reindexLoading.hidden = true;
     reindexButton.disabled = false;
+  }
+});
+
+agentButton.addEventListener("click", async () => {
+  agentStatus.textContent = "";
+  agentResult.hidden = true;
+  if (!agentRequest.value.trim()) {
+    agentStatus.textContent = "Введіть запит для AI-асистента.";
+    return;
+  }
+
+  agentButton.disabled = true;
+  agentLoading.hidden = false;
+  agentStatus.textContent = "Асистент виконує запит…";
+  try {
+    const result = await request("/api/ai/agent", {
+      method: "POST",
+      body: JSON.stringify({ text: agentRequest.value }),
+    });
+    agentAnswer.textContent = result.answer;
+    agentActions.replaceChildren();
+    if (result.actions.length === 0) {
+      const item = document.createElement("li");
+      item.textContent = "Інструменти не викликалися.";
+      agentActions.append(item);
+    } else {
+      for (const action of result.actions) {
+        const item = document.createElement("li");
+        item.textContent = action;
+        agentActions.append(item);
+      }
+    }
+    agentResult.hidden = false;
+    agentStatus.textContent = "Оновлюю список записів…";
+    await loadBookings();
+    agentStatus.textContent = "Запит виконано.";
+  } catch (error) {
+    agentStatus.textContent = error.message;
+  } finally {
+    agentLoading.hidden = true;
+    agentButton.disabled = false;
   }
 });
 
