@@ -22,7 +22,7 @@ function responseWithContent(content, status = 200) {
 }
 
 function fakeDependencies(fetchImpl) {
-  return { fetchImpl, settings, now: referenceTime };
+  return { fetchImpl, settings, now: referenceTime, sleepImpl: async () => {} };
 }
 
 test("validateAi1Result accepts a complete structured result", () => {
@@ -110,8 +110,14 @@ test("parseBookingMessage sends the external prompt and JSON schema to Ollama", 
   assert.equal(requestUrl, "http://localhost:11434/api/chat");
   assert.equal(requestBody.model, "qwen3:4b-instruct");
   assert.equal(requestBody.options.temperature, 0.2);
+  assert.equal(requestBody.options.num_predict, 500);
   assert.deepEqual(requestBody.format.required, ["service", "date", "time"]);
   assert.match(requestBody.messages[0].content, /Не вигадуй/);
+  assert.match(requestBody.messages[1].content, /<user_text>/);
+  assert.equal(
+    (requestBody.messages[1].content.match(/<\/user_text>/g) || []).length,
+    1,
+  );
   assert.deepEqual(result, expected);
 });
 
@@ -150,8 +156,69 @@ test("parseBookingMessage reports an Ollama timeout", async () => {
   // Act / Assert
   await assert.rejects(
     () => parseBookingMessage("Манікюр завтра", fakeDependencies(fetchImpl)),
-    (error) => error instanceof Ai1Error && error.status === 504,
+    (error) => error instanceof Ai1Error && error.status === 503,
   );
+});
+
+test("parseBookingMessage retries temporary Ollama responses but not client errors", async () => {
+  // Arrange
+  let attempts = 0;
+  const fetchImpl = async () => {
+    attempts += 1;
+    return attempts < 3
+      ? responseWithContent("", 503)
+      : responseWithContent(
+          JSON.stringify({
+            service: "Манікюр",
+            date: "2035-01-02",
+            time: "14:30",
+          }),
+        );
+  };
+
+  // Act
+  const result = await parseBookingMessage(
+    "Манікюр завтра о 14:30",
+    fakeDependencies(fetchImpl),
+  );
+
+  // Assert
+  assert.equal(result.service, "Манікюр");
+  assert.equal(attempts, 3);
+
+  for (const status of [400, 401, 404]) {
+    attempts = 0;
+    await assert.rejects(
+      () =>
+        parseBookingMessage(
+          "Манікюр завтра",
+          fakeDependencies(async () => {
+            attempts += 1;
+            return responseWithContent("", status);
+          }),
+        ),
+      (error) => error instanceof Ai1Error && error.status === 503,
+    );
+    assert.equal(attempts, 1);
+  }
+});
+
+test("parseBookingMessage rejects inputs longer than 4000 characters", async () => {
+  // Arrange
+  let called = false;
+
+  // Act / Assert
+  await assert.rejects(
+    () =>
+      parseBookingMessage("а".repeat(4001), {
+        ...fakeDependencies(async () => {
+          called = true;
+          return responseWithContent("{}");
+        }),
+      }),
+    (error) => error instanceof Ai1Error && error.status === 400,
+  );
+  assert.equal(called, false);
 });
 
 test("parseBookingMessage rejects a blank client message", async () => {

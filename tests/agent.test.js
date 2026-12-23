@@ -175,10 +175,15 @@ test("agent executes read and create tools and returns an action log", async () 
     const request = JSON.parse(options.body);
     requestCount += 1;
     if (requestCount === 1) {
+      assert.equal(request.options.num_predict, 500);
+      assert.match(request.messages[1].content, /<user_request>/);
       assert.deepEqual(
         request.tools.map((tool) => tool.function.name),
         ["get_today", "list_bookings", "create_booking"],
       );
+    }
+    if (requestCount === 2) {
+      assert.match(request.messages.at(-1).content, /<tool_result>/);
     }
     if (requestCount <= calls.length) {
       return ollamaResponse({
@@ -265,6 +270,18 @@ test("agent rejects an empty request without contacting Ollama", async () => {
     (error) => error instanceof Ai2Error && error.status === 400,
   );
   assert.equal(requestCount, 0);
+});
+
+test("agent reports malformed model responses as HTTP 502 errors", async () => {
+  // Arrange / Act / Assert
+  await assert.rejects(
+    () =>
+      runAgent("Перевір розклад.", {
+        tools: {},
+        ...fakeDependencies(async () => ollamaResponse({ message: null })),
+      }),
+    (error) => error instanceof Ai2Error && error.status === 502,
+  );
 });
 
 test("agent maps Ollama and booking-index failures to 503", async () => {
