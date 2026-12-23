@@ -116,10 +116,16 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   setMessage();
 
+  const appointmentTimestamp = Date.parse(appointmentInput.value);
+  if (!Number.isFinite(appointmentTimestamp)) {
+    setMessage("Вкажіть коректні дату й час запису.");
+    return;
+  }
+
   const booking = {
     ClientName: form.elements.ClientName.value,
     ServiceName: form.elements.ServiceName.value,
-    AppointmentAt: new Date(appointmentInput.value).toISOString(),
+    AppointmentAt: new Date(appointmentTimestamp).toISOString(),
   };
   const wasEditing = editingId !== null;
   const path = wasEditing

@@ -91,5 +91,22 @@ test("booking CRUD validates fields and sorts appointments", async () => {
   const missing = await send(`/api/bookings/${laterBooking.Id}`, "DELETE");
   assert.equal(missing.status, 404);
 
+  const unknownId = "00000000-0000-4000-8000-000000000000";
+  const missingUpdate = await send(`/api/bookings/${unknownId}`, "PUT", {
+    ClientName: "Олена",
+    AppointmentAt: "2999-05-21T10:00:00.000Z",
+  });
+  assert.equal(missingUpdate.status, 404);
+  const missingDelete = await send(`/api/bookings/${unknownId}`, "DELETE");
+  assert.equal(missingDelete.status, 404);
+
+  const oversizedResponse = await fetch(`${baseUrl}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ClientName: "А".repeat(17000) }),
+  });
+  assert.equal(oversizedResponse.status, 413);
+  assert.match((await oversizedResponse.json()).error, /16 КБ/);
+
   await send(`/api/bookings/${earlierBooking.Id}`, "DELETE");
 });
